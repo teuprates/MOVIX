@@ -17,6 +17,13 @@ const MESSAGES: Record<string, string> = {
   MOVIX_SCOPE_MISMATCH: "Os dados informados pertencem a outra locadora.",
   MOVIX_VEHICLE_NOT_FOUND: "Veículo não encontrado.",
   MOVIX_RENTAL_NOT_FOUND: "Locação não encontrada.",
+  MOVIX_INVITE_EMAIL_MISMATCH: "Este convite é individual e foi emitido para outro e-mail.",
+  MOVIX_MILEAGE_REGRESSION: "A quilometragem informada não pode ser menor que o registro anterior sem justificativa.",
+  MOVIX_CONTRACT_EXPIRED: "Esta versão do contrato expirou. Solicite uma nova emissão à locadora.",
+  MOVIX_CONTRACT_HASH_MISMATCH: "Falha na verificação de integridade criptográfica do contrato.",
+  MOVIX_INSPECTION_IMMUTABLE: "Vistoria aprovada não pode ser alterada diretamente. Registre contestação ou nova versão.",
+  MOVIX_PROVIDER_NOT_FOUND: "Prestador não encontrado ou inativo no MOVIX Connect.",
+  MOVIX_REVIEW_NOT_ELIGIBLE: "A avaliação só pode ser enviada após a conclusão confirmada do atendimento.",
 };
 
 export function translateError(error: { message?: string; code?: string } | null | undefined): string {

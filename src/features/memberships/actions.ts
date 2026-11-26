@@ -2,6 +2,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { getMemberships, getSession, ORG_COOKIE, ownerActionContext } from "@/lib/auth/context";
+import { isOperatorRole } from "@/lib/core/permissions";
 import { translateError } from "@/lib/errors";
 import { fail, parseForm, success, type FormState } from "@/lib/form-state";
 import { asFile, DOC_TYPES, uploadFile, validateFile } from "@/lib/storage";
@@ -11,7 +12,10 @@ import { inviteSchema, renterProfileSchema } from "@/lib/validation/schemas";
 export async function switchOrganization(orgId: string, area: "owner" | "renter"): Promise<FormState> {
   const memberships = await getMemberships();
   const ok = memberships.some(
-    (m) => m.organization_id === orgId && m.status === "approved" && m.role === (area === "owner" ? "owner" : "renter"),
+    (m) =>
+      m.organization_id === orgId &&
+      m.status === "approved" &&
+      (area === "owner" ? isOperatorRole(m.role) : m.role === "renter"),
   );
   if (!ok) return fail("Locadora não disponível para você.");
   (await cookies()).set(ORG_COOKIE, orgId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 180 });
@@ -72,11 +76,14 @@ export async function createInvite(_: FormState, formData: FormData): Promise<Fo
   const { data, state } = parseForm(inviteSchema, formData);
   if (!data) return state;
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("invite:manage");
+    const maxUses = data.target_email ? 1 : data.max_uses;
     const { error } = await ctx.supabase.from("invitations").insert({
       organization_id: ctx.orgId,
       label: data.label,
-      max_uses: data.max_uses,
+      target_email: data.target_email,
+      target_role: data.target_role,
+      max_uses: maxUses,
       expires_at: new Date(Date.now() + data.days * 86_400_000).toISOString(),
     });
     if (error) return fail(translateError(error));
@@ -84,12 +91,12 @@ export async function createInvite(_: FormState, formData: FormData): Promise<Fo
     return fail(translateError(e as Error));
   }
   revalidatePath("/painel/locatarios");
-  return success("Convite criado. Compartilhe o link com o locatário.");
+  return success("Convite criado. Compartilhe o link com o destinatário.");
 }
 
 export async function revokeInvite(id: string): Promise<FormState> {
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("invite:manage");
     const { error } = await ctx.supabase
       .from("invitations")
       .update({ revoked_at: new Date().toISOString() })
@@ -105,14 +112,14 @@ export async function revokeInvite(id: string): Promise<FormState> {
 
 export async function reviewMembership(id: string, decision: "approved" | "rejected" | "revoked", notes?: string): Promise<FormState> {
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("member:review");
     const { error } = await ctx.supabase.rpc("review_membership", { p_membership: id, p_decision: decision, p_notes: notes ?? null });
     if (error) return fail(translateError(error));
   } catch (e) {
     return fail(translateError(e as Error));
   }
   revalidatePath("/painel/locatarios");
-  return success(decision === "approved" ? "Locatário aprovado." : decision === "rejected" ? "Solicitação recusada." : "Vínculo encerrado.");
+  return success(decision === "approved" ? "Vínculo aprovado." : decision === "rejected" ? "Solicitação recusada." : "Vínculo encerrado.");
 }
 
 /** Atualização do perfil pelo próprio locatário (mesmas validações do cadastro; documentos opcionais se já enviados). */

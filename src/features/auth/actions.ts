@@ -1,8 +1,9 @@
 "use server";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SITE_URL, isSupabaseConfigured } from "@/lib/env";
+import { ORG_COOKIE } from "@/lib/auth/context";
 import { translateError } from "@/lib/errors";
 import { safeNext } from "@/lib/safe-redirect";
 import { fail, parseForm, success, type FormState } from "@/lib/form-state";
@@ -55,6 +56,7 @@ export async function signOut() {
     const supabase = await createClient();
     await supabase.auth.signOut();
   }
+  (await cookies()).delete(ORG_COOKIE);
   redirect("/entrar");
 }
 

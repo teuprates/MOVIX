@@ -99,6 +99,8 @@ export const vehicleSchema = z.object({
   version: optionalText(80),
   year: intField(1950, new Date().getFullYear() + 1, "o ano"),
   plate: z.string().transform(normalizePlate).refine(isValidPlate, "Placa inválida (ABC1234 ou ABC1D23)."),
+  category: z.enum(["hatch", "sedan", "suv", "pickup", "van", "utility", "luxury", "electric"]).default("hatch"),
+  unit_id: z.union([z.uuid(), z.literal("")]).optional().transform((v) => v || null),
   color: optionalText(40),
   fuel: z.enum(["flex", "gasoline", "ethanol", "diesel", "electric", "hybrid", "gnv"]),
   transmission: z.enum(["manual", "automatic", "cvt"]),
@@ -148,8 +150,30 @@ export const amendSchema = z.object({ clauses: trimmed(20000).min(20, "As cláus
 
 export const inviteSchema = z.object({
   label: optionalText(80),
+  target_email: z.union([z.email("E-mail inválido.").trim().toLowerCase(), z.literal("")]).optional().transform((v) => v || null),
+  target_role: z.enum(["renter", "staff", "admin"]).default("renter"),
   days: intField(1, 90, "a validade"),
   max_uses: z.union([intField(1, 500, "o limite"), z.literal("")]).optional().transform((v) => (v === "" || v === undefined ? null : v)),
+});
+
+export const unitSchema = z.object({
+  name: trimmed(120).min(2, "Informe o nome da unidade."),
+  code: optionalText(24),
+  city: optionalText(80),
+  state: optionalUf,
+});
+
+export const manualSettlementSchema = z.object({
+  installment_id: z.uuid("Parcela inválida."),
+  amount: money.refine((v) => v > 0, "Informe um valor maior que zero."),
+  method: z.enum(["pix", "card", "cash", "transfer", "boleto", "manual"]).default("manual"),
+  justification: trimmed(500).min(3, "Informe a justificativa ou referência do recebimento."),
+});
+
+export const refundSchema = z.object({
+  installment_id: z.uuid("Parcela inválida."),
+  amount: money.refine((v) => v > 0, "Informe o valor a estornar."),
+  reason: trimmed(500).min(3, "Informe o motivo do estorno."),
 });
 
 export const expenseSchema = z.object({
@@ -165,13 +189,16 @@ export const maintenanceSchema = z
     vehicle_id: z.uuid("Selecione o veículo."),
     kind: z.enum(["preventive", "corrective", "revision", "oil", "tires", "brakes", "other"]),
     description: trimmed(1000).min(2, "Descreva a manutenção."),
-    status: z.enum(["scheduled", "completed"]),
+    status: z.enum(["scheduled", "in_progress", "completed"]),
     scheduled_for: optionalDate,
     scheduled_km: z.union([intField(0, 2_000_000, "o km"), z.literal("")]).optional().transform((v) => (v === "" || v === undefined ? null : v)),
     performed_at: optionalDate,
     mileage: z.union([intField(0, 2_000_000, "o km"), z.literal("")]).optional().transform((v) => (v === "" || v === undefined ? null : v)),
     cost: z.union([money, z.literal("")]).optional().transform((v) => (v === "" || v === undefined ? null : v)),
     provider: optionalText(120),
+    next_due_date: optionalDate,
+    next_due_km: z.union([intField(0, 2_000_000, "o km da próxima revisão"), z.literal("")]).optional().transform((v) => (v === "" || v === undefined ? null : v)),
+    block_calendar: z.union([z.literal("on"), z.literal("true"), z.boolean()]).optional().transform((v) => v === "on" || v === "true" || v === true),
   })
   .superRefine((d, ctx) => {
     if (d.status === "scheduled" && !d.scheduled_for && d.scheduled_km === null) {
@@ -208,6 +235,7 @@ export const inspectionSchema = z.object({
   kind: z.enum(["pickup", "return"]),
   fuel_level: intField(0, 100, "o combustível"),
   mileage: intField(0, 2_000_000, "a quilometragem"),
+  mileage_justification: optionalText(500),
   damages: optionalText(2000),
   notes: optionalText(2000),
   supersedes_id: z.union([z.uuid(), z.literal("")]).optional().transform((v) => v || null),

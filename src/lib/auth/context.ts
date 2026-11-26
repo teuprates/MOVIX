@@ -5,13 +5,14 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/env";
+import { assertRolePermission, isOperatorRole, type OrgPermission, type OrgRole } from "@/lib/core/permissions";
 
 export const ORG_COOKIE = "movix_org";
 
 export type Membership = {
   id: string;
   organization_id: string;
-  role: "owner" | "renter";
+  role: OrgRole;
   status: "pending" | "approved" | "rejected" | "revoked";
   requested_at: string;
   organization: {
@@ -96,12 +97,12 @@ async function pickActive(memberships: Membership[]) {
 
 export async function requireOwner(next = "/painel") {
   const session = await requireSession(next);
-  const memberships = (await getMemberships()).filter((m) => m.role === "owner" && m.status === "approved");
+  const memberships = (await getMemberships()).filter((m) => isOperatorRole(m.role) && m.status === "approved");
   if (memberships.length === 0) redirect("/onboarding");
   const active = await pickActive(memberships);
   if (!active) redirect("/onboarding");
   if (active.organization.suspended_at) redirect("/suspenso?escopo=locadora");
-  return { ...session, membership: active, org: active.organization, orgId: active.organization_id, memberships };
+  return { ...session, membership: active, role: active.role, org: active.organization, orgId: active.organization_id, memberships };
 }
 
 export async function requireRenter(next = "/app") {
@@ -118,14 +119,17 @@ export async function requireAdmin() {
   return session;
 }
 
-/** Para Server Actions: retorna contexto ou lança erro (sem redirect silencioso). */
-export async function ownerActionContext() {
+/** Para Server Actions: retorna contexto ou lança erro (sem redirect silencioso). Valida permissão granular quando informada. */
+export async function ownerActionContext(requiredPermission?: OrgPermission) {
   const session = await getSession();
   if (!session) throw new Error("MOVIX_NOT_AUTHORIZED");
-  const memberships = (await getMemberships()).filter((m) => m.role === "owner" && m.status === "approved" && !m.organization.suspended_at);
+  const memberships = (await getMemberships()).filter((m) => isOperatorRole(m.role) && m.status === "approved" && !m.organization.suspended_at);
   const active = await pickActive(memberships);
   if (!active) throw new Error("MOVIX_NOT_AUTHORIZED");
-  return { ...session, orgId: active.organization_id, org: active.organization };
+  if (requiredPermission) {
+    assertRolePermission(active.role, requiredPermission);
+  }
+  return { ...session, orgId: active.organization_id, org: active.organization, role: active.role };
 }
 
 export async function renterActionContext() {

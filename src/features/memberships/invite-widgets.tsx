@@ -2,16 +2,27 @@
 import { useState } from "react";
 import { Check, Copy, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
-import { ActionForm, SubmitButton, TextField } from "@/components/ui/form";
+import { ActionForm, SelectField, SubmitButton, TextField } from "@/components/ui/form";
 import { Button } from "@/components/ui/primitives";
 import { createInvite } from "./actions";
 
 export function InviteForm() {
   return (
-    <ActionForm action={createInvite} resetOnSuccess className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
-      <TextField label="Identificação (opcional)" name="label" placeholder="Ex.: Grupo WhatsApp" maxLength={80} />
+    <ActionForm action={createInvite} resetOnSuccess className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1.5fr_1fr_0.8fr_0.8fr_auto] sm:items-end">
+      <TextField label="Identificação (opcional)" name="label" placeholder="Ex.: João Silva / WhatsApp" maxLength={80} />
+      <TextField label="E-mail individual (opcional)" name="target_email" type="email" placeholder="Restringir a um e-mail" maxLength={200} />
+      <SelectField
+        label="Papel no vínculo"
+        name="target_role"
+        defaultValue="renter"
+        options={{
+          renter: "Locatário",
+          staff: "Funcionário (operação)",
+          admin: "Administrador",
+        }}
+      />
       <TextField label="Validade (dias)" name="days" type="number" defaultValue="14" min={1} max={90} required />
-      <TextField label="Limite de usos" name="max_uses" type="number" min={1} max={500} placeholder="Ilimitado" />
+      <TextField label="Limite de usos" name="max_uses" type="number" min={1} max={500} defaultValue="1" placeholder="1 (individual)" />
       <SubmitButton>Gerar convite</SubmitButton>
     </ActionForm>
   );

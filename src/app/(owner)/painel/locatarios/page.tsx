@@ -165,10 +165,12 @@ export default async function RentersPage({ searchParams }: PageProps<"/painel/l
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                         {i.label ?? "Convite"} <code className="rounded bg-surface-2 px-1.5 text-xs">{i.code}</code>
+                        {i.target_role && i.target_role !== "renter" && <Badge tone="primary">{i.target_role === "admin" ? "Admin" : "Equipe"}</Badge>}
                         {expired ? <Badge>{i.revoked_at ? "Revogado" : "Expirado"}</Badge> : <Badge tone="success">Ativo</Badge>}
                       </p>
                       <p className="text-xs text-muted">
                         Válido até {date(i.expires_at)} · {i.use_count} uso(s){i.max_uses ? ` de ${i.max_uses}` : ""}
+                        {i.target_email ? ` · Individual (${i.target_email})` : ""}
                       </p>
                     </div>
                     {!expired && (

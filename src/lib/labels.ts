@@ -7,6 +7,17 @@ export const VEHICLE_STATUS = {
   inactive: "Inativo",
 } as const;
 
+export const VEHICLE_CATEGORY = {
+  hatch: "Hatch",
+  sedan: "Sedã",
+  suv: "SUV",
+  pickup: "Picape",
+  van: "Van / Utilitário de passageiros",
+  utility: "Utilitário de carga",
+  luxury: "Executivo / Premium",
+  electric: "Elétrico / Híbrido",
+} as const;
+
 export const FUEL = {
   flex: "Flex",
   gasoline: "Gasolina",
@@ -26,7 +37,15 @@ export const RENTAL_STATUS = {
   cancelled: "Cancelada",
 } as const;
 
-export const INSTALLMENT_STATUS = { pending: "Pendente", paid: "Paga", cancelled: "Cancelada", overdue: "Vencida" } as const;
+export const INSTALLMENT_STATUS = {
+  predicted: "Prevista",
+  pending: "Pendente",
+  partially_paid: "Parcialmente paga",
+  paid: "Paga",
+  overdue: "Vencida",
+  refunded: "Estornada",
+  cancelled: "Cancelada",
+} as const;
 
 export const MEMBERSHIP_STATUS = {
   pending: "Pendente",
@@ -37,9 +56,11 @@ export const MEMBERSHIP_STATUS = {
 
 export const INSPECTION_KIND = { pickup: "Retirada", return: "Devolução" } as const;
 export const INSPECTION_STATUS = {
+  draft: "Rascunho",
   submitted: "Em análise",
   approved: "Aprovada",
   correction_requested: "Correção solicitada",
+  contested: "Contestada",
 } as const;
 export const INSPECTION_ANGLES = {
   front: "Frente",
@@ -69,7 +90,12 @@ export const MAINTENANCE_KIND = {
   brakes: "Freios",
   other: "Outra",
 } as const;
-export const MAINTENANCE_STATUS = { scheduled: "Agendada", completed: "Concluída" } as const;
+export const MAINTENANCE_STATUS = {
+  scheduled: "Agendada",
+  in_progress: "Em andamento",
+  completed: "Concluída",
+  cancelled: "Cancelada",
+} as const;
 
 export const INCIDENT_KIND = {
   accident: "Acidente",
@@ -105,4 +131,11 @@ export const EXPENSE_CATEGORY = {
 
 export const BLOCK_KIND = { rental: "Locação", maintenance: "Manutenção", unavailable: "Indisponível" } as const;
 
-export const PAYMENT_METHOD = { pix: "Pix (simulado)", card: "Cartão (simulado)" } as const;
+export const PAYMENT_METHOD = {
+  pix: "Pix (simulado)",
+  card: "Cartão (simulado)",
+  cash: "Dinheiro (baixa manual)",
+  transfer: "Transferência / TED (baixa manual)",
+  boleto: "Boleto (baixa manual)",
+  manual: "Baixa manual direta",
+} as const;

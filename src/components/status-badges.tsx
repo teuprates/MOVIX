@@ -15,18 +15,44 @@ const make = <T extends Record<string, string>>(labels: T, tones: Record<keyof T
 
 export const VehicleStatusBadge = make(VEHICLE_STATUS, { available: "success", reserved: "info", rented: "primary", maintenance: "warning", inactive: "neutral" });
 export const RentalStatusBadge = make(RENTAL_STATUS, { pending_acceptance: "warning", active: "success", completed: "neutral", cancelled: "danger" });
-export const InstallmentStatusBadge = make(INSTALLMENT_STATUS, { pending: "warning", paid: "success", cancelled: "neutral", overdue: "danger" });
+export const InstallmentStatusBadge = make(INSTALLMENT_STATUS, {
+  predicted: "neutral",
+  pending: "warning",
+  partially_paid: "info",
+  paid: "success",
+  cancelled: "neutral",
+  overdue: "danger",
+  refunded: "neutral",
+});
 export const MembershipStatusBadge = make(MEMBERSHIP_STATUS, { pending: "warning", approved: "success", rejected: "danger", revoked: "neutral" });
-export const InspectionStatusBadge = make(INSPECTION_STATUS, { submitted: "info", approved: "success", correction_requested: "warning" });
-export const MaintenanceStatusBadge = make(MAINTENANCE_STATUS, { scheduled: "warning", completed: "success" });
+export const InspectionStatusBadge = make(INSPECTION_STATUS, {
+  draft: "neutral",
+  submitted: "info",
+  approved: "success",
+  correction_requested: "warning",
+  contested: "danger",
+});
+export const MaintenanceStatusBadge = make(MAINTENANCE_STATUS, {
+  scheduled: "warning",
+  in_progress: "info",
+  completed: "success",
+  cancelled: "neutral",
+});
 export const IncidentStatusBadge = make(INCIDENT_STATUS, { open: "danger", in_review: "warning", resolved: "success", cancelled: "neutral" });
 export const FineStatusBadge = make(FINE_STATUS, { pending: "warning", paid: "success", contested: "info", transferred: "primary" });
 
-export function HealthBadge({ score, className }: { score: number; className?: string }) {
+export function HealthBadge({ score, confidence, className }: { score: number | null; confidence?: string; className?: string }) {
+  if (score === null || confidence === "uncalculated") {
+    return (
+      <Badge tone="neutral" className={cn("tabular-nums", className)} title="Sem dados suficientes para cálculo confiável">
+        Não calculado
+      </Badge>
+    );
+  }
   const tone: Tone = score >= 80 ? "success" : score >= 55 ? "warning" : "danger";
   return (
-    <Badge tone={tone} className={cn("tabular-nums", className)} title="Health Score estimado por regras — não é diagnóstico">
-      <span aria-hidden>♥</span> {score}
+    <Badge tone={tone} className={cn("tabular-nums", className)} title="Health Score v1.1 estimado por regras — não é diagnóstico mecânico">
+      <span aria-hidden>♥</span> {score}{confidence === "low" ? " (baixa conf.)" : ""}
     </Badge>
   );
 }

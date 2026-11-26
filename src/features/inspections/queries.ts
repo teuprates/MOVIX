@@ -8,9 +8,10 @@ export type InspectionFull = {
   rental_id: string;
   vehicle_id: string;
   kind: "pickup" | "return";
-  status: "submitted" | "approved" | "correction_requested";
+  status: "draft" | "submitted" | "approved" | "correction_requested" | "contested";
   fuel_level: number;
   mileage: number;
+  mileage_justification?: string | null;
   checklist: Record<string, boolean>;
   damages: string | null;
   notes: string | null;
@@ -18,6 +19,8 @@ export type InspectionFull = {
   submitted_at: string;
   reviewed_at: string | null;
   review_notes: string | null;
+  contested_at?: string | null;
+  contestation_notes?: string | null;
   photos: { angle: string; url: string }[];
   rental: { code: string; renter_id: string; vehicle: { brand: string; model: string; plate: string } };
   submitter: { full_name: string } | null;

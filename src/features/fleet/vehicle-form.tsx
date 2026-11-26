@@ -5,7 +5,7 @@ import { FileField } from "@/components/ui/file-field";
 import { Callout } from "@/components/ui/primitives";
 import { FormSteps } from "@/components/ui/form-steps";
 import type { FormState } from "@/lib/form-state";
-import { FUEL, TRANSMISSION, VEHICLE_STATUS } from "@/lib/labels";
+import { FUEL, TRANSMISSION, VEHICLE_CATEGORY, VEHICLE_STATUS } from "@/lib/labels";
 
 type Defaults = Record<string, string | number | null | undefined>;
 
@@ -33,6 +33,7 @@ export function VehicleForm({ action, defaults = {}, isEdit }: { action: (s: For
         <TextField label="Versão" name="version" defaultValue={d("version")} placeholder="Ex.: Drive 1.0" />
         <TextField label="Ano" name="year" type="number" inputMode="numeric" defaultValue={d("year")} required min={1950} max={2100} />
         <MaskedField mask="plate" label="Placa" name="plate" defaultValue={d("plate")} required placeholder="ABC-1D23" />
+        <SelectField label="Categoria" name="category" defaultValue={d("category") || "hatch"} options={VEHICLE_CATEGORY} />
         <TextField label="Cor" name="color" defaultValue={d("color")} />
         <SelectField label="Combustível" name="fuel" defaultValue={d("fuel") || "flex"} options={FUEL} />
         <SelectField label="Câmbio" name="transmission" defaultValue={d("transmission") || "manual"} options={TRANSMISSION} />

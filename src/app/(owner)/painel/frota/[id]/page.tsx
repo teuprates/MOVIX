@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Archive, ChevronLeft, Lock, Pencil } from "lucide-react";
 import { requireOwner } from "@/lib/auth/context";
 import { brl, date, dateTime, num, parseDateRange } from "@/lib/format";
-import { BLOCK_KIND, FUEL, MAINTENANCE_KIND, TRANSMISSION } from "@/lib/labels";
+import { BLOCK_KIND, FUEL, MAINTENANCE_KIND, TRANSMISSION, VEHICLE_CATEGORY, VEHICLE_STATUS } from "@/lib/labels";
 import { signedUrls } from "@/lib/storage";
 import { healthByVehicle, type VehicleRow } from "@/features/fleet/queries";
 import { BlockForm, PhotoGallery } from "@/features/fleet/vehicle-widgets";
@@ -19,13 +19,14 @@ export default async function VehiclePage({ params }: PageProps<"/painel/frota/[
   if (!v) notFound();
   const vehicle = v as VehicleRow;
 
-  const [priv, media, blocks, rentals, maintenance, audit, health] = await Promise.all([
+  const [priv, media, blocks, rentals, maintenance, audit, statusEvents, health] = await Promise.all([
     supabase.from("vehicle_private_data").select("*").eq("vehicle_id", id).maybeSingle(),
     supabase.from("vehicle_media").select("id, storage_path").eq("vehicle_id", id).order("position"),
-    supabase.from("vehicle_availability_blocks").select("id, kind, period, reason, rental_id").eq("vehicle_id", id).order("period", { ascending: false }).limit(20),
+    supabase.from("vehicle_availability_blocks").select("id, kind, origin, period, reason, rental_id").eq("vehicle_id", id).order("period", { ascending: false }).limit(20),
     supabase.from("rentals").select("id, code, start_date, end_date, status, total_amount, renter:profiles!rentals_renter_id_fkey(full_name)").eq("vehicle_id", id).order("start_date", { ascending: false }).limit(10),
     supabase.from("maintenance_records").select("id, kind, description, status, scheduled_for, performed_at, cost").eq("vehicle_id", id).order("created_at", { ascending: false }).limit(5),
     supabase.from("audit_events").select("id, action, entity_type, details, created_at").eq("entity_id", id).order("created_at", { ascending: false }).limit(10),
+    supabase.from("vehicle_status_events").select("id, event_type, from_status, to_status, mileage, details, created_at").eq("vehicle_id", id).order("created_at", { ascending: false }).limit(15),
     healthByVehicle(supabase, orgId, [vehicle]),
   ]);
   const urls = await signedUrls(supabase, "vehicle-media", (media.data ?? []).map((m) => m.storage_path), 600);
@@ -68,6 +69,7 @@ export default async function VehiclePage({ params }: PageProps<"/painel/frota/[
             <CardBody>
               <DefinitionList
                 items={[
+                  ["Categoria", VEHICLE_CATEGORY[(vehicle.category ?? "hatch") as keyof typeof VEHICLE_CATEGORY] ?? "Hatch"],
                   ["Combustível", FUEL[vehicle.fuel as keyof typeof FUEL]],
                   ["Câmbio", TRANSMISSION[vehicle.transmission as keyof typeof TRANSMISSION]],
                   ["Cor", vehicle.color],
@@ -129,7 +131,11 @@ export default async function VehiclePage({ params }: PageProps<"/painel/frota/[
 
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Health Score" description="Estimativa por regras transparentes — não é diagnóstico mecânico." action={h && <HealthBadge score={h.score} />} />
+            <CardHeader
+              title="Health Score"
+              description={`Fórmula v${h?.formulaVersion ?? "1.1.0"} · Confiança: ${h?.confidence === "high" ? "Alta" : h?.confidence === "medium" ? "Média" : h?.confidence === "low" ? "Baixa (adicione documentos/revisões)" : "Não calculado"} — não é diagnóstico mecânico.`}
+              action={h && <HealthBadge score={h.score} confidence={h.confidence} />}
+            />
             <CardBody>
               {h && (
                 <>
@@ -179,16 +185,33 @@ export default async function VehiclePage({ params }: PageProps<"/painel/frota/[
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Auditoria" />
+            <CardHeader title="Histórico de alterações e auditoria" description="Eventos de status, quilometragem, tarifas e ciclo operacional." />
             <CardBody>
-              <ol className="space-y-2 text-xs text-muted">
-                {(audit.data ?? []).map((a) => (
-                  <li key={a.id}>
-                    <span className="text-fg">{dateTime(a.created_at)}</span> · {a.action === "insert" ? "criado" : a.action === "update" ? "status alterado" : a.action}
-                    {(a.details as { status_to?: string })?.status_to && <> → {(a.details as { status_to?: string }).status_to}</>}
-                  </li>
-                ))}
-                {(audit.data ?? []).length === 0 && <li>Sem eventos.</li>}
+              <ol className="space-y-2.5 text-xs text-muted">
+                {(statusEvents.data ?? []).map((ev) => {
+                  const labels: Record<string, string> = {
+                    created: "Veículo cadastrado",
+                    status_changed: `Status: ${VEHICLE_STATUS[ev.from_status as keyof typeof VEHICLE_STATUS] ?? ev.from_status ?? "—"} → ${VEHICLE_STATUS[ev.to_status as keyof typeof VEHICLE_STATUS] ?? ev.to_status ?? "—"}`,
+                    mileage_updated: `Quilometragem atualizada (${num(ev.mileage ?? 0)} km)`,
+                    pricing_updated: "Tarifas atualizadas",
+                    archived: "Veículo arquivado",
+                    restored: "Veículo restaurado",
+                    edited: "Dados atualizados",
+                  };
+                  return (
+                    <li key={ev.id} className="border-b border-border/60 pb-2 last:border-b-0 last:pb-0">
+                      <span className="font-medium text-fg">{dateTime(ev.created_at)}</span> · {labels[ev.event_type] ?? ev.event_type}
+                    </li>
+                  );
+                })}
+                {(statusEvents.data ?? []).length === 0 &&
+                  (audit.data ?? []).map((a) => (
+                    <li key={a.id}>
+                      <span className="text-fg">{dateTime(a.created_at)}</span> · {a.action === "insert" ? "criado" : a.action === "update" ? "status alterado" : a.action}
+                      {(a.details as { status_to?: string })?.status_to && <> → {(a.details as { status_to?: string }).status_to}</>}
+                    </li>
+                  ))}
+                {(statusEvents.data ?? []).length === 0 && (audit.data ?? []).length === 0 && <li>Sem eventos.</li>}
               </ol>
             </CardBody>
           </Card>

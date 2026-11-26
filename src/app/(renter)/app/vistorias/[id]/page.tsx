@@ -6,7 +6,9 @@ import { dateTime } from "@/lib/format";
 import { INSPECTION_KIND } from "@/lib/labels";
 import { inspectionHistory, loadCounterpart, loadInspection } from "@/features/inspections/queries";
 import { InspectionCompare, InspectionHistory, InspectionSummary } from "@/features/inspections/inspection-views";
+import { contestInspection } from "@/features/inspections/actions";
 import { InspectionStatusBadge } from "@/components/status-badges";
+import { ConfirmAction } from "@/components/ui/dialog";
 import { Callout, buttonClass } from "@/components/ui/primitives";
 
 export const metadata = { title: "Vistoria" };
@@ -27,8 +29,29 @@ export default async function RenterInspectionPage({ params }: PageProps<"/app/v
           <h1 className="font-display text-2xl font-semibold">Vistoria de {INSPECTION_KIND[insp.kind].toLowerCase()}</h1>
           <p className="text-sm text-muted">Enviada em {dateTime(insp.submitted_at)}</p>
         </div>
-        <InspectionStatusBadge status={insp.status} />
+        <div className="flex items-center gap-2">
+          <InspectionStatusBadge status={insp.status} />
+          {insp.status === "approved" && (
+            <ConfirmAction
+              action={contestInspection.bind(null, insp.id)}
+              label="Contestar"
+              size="sm"
+              variant="outline"
+              withNotes
+              notesRequired
+              notesLabel="Descreva a divergência encontrada"
+              title="Contestar vistoria?"
+              description="Sua contestação será registrada com data, hora e autoria na trilha de auditoria."
+              confirmLabel="Enviar contestação"
+            />
+          )}
+        </div>
       </header>
+      {insp.contestation_notes && (
+        <Callout tone="danger" title="Contestação registrada">
+          {insp.contestation_notes} {insp.contested_at && <span className="text-xs">({dateTime(insp.contested_at)})</span>}
+        </Callout>
+      )}
       {insp.status === "correction_requested" && (
         <Callout tone="warning" title="A locadora solicitou correção">
           {insp.review_notes}

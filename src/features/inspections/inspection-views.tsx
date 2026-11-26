@@ -70,10 +70,43 @@ export function InspectionSummary({ insp }: { insp: InspectionFull }) {
 export function InspectionCompare({ a, b }: { a: InspectionFull; b: InspectionFull }) {
   const [pickup, ret] = a.kind === "pickup" ? [a, b] : [b, a];
   const angles = Object.keys(INSPECTION_ANGLES).filter((k) => k !== "extra");
+  const checklistEntries = Object.entries(INSPECTION_CHECKLIST);
+  const divergences = checklistEntries.filter(([k]) => Boolean(pickup.checklist?.[k]) !== Boolean(ret.checklist?.[k]));
+
   return (
     <Card>
-      <CardHeader title="Comparação retirada × devolução" description={`Variação: ${num(ret.mileage - pickup.mileage)} km rodados · combustível ${pickup.fuel_level}% → ${ret.fuel_level}%`} />
-      <CardBody>
+      <CardHeader
+        title="Comparação lado a lado · Retirada × Devolução"
+        description={`Variação: ${num(ret.mileage - pickup.mileage)} km rodados · combustível ${pickup.fuel_level}% → ${ret.fuel_level}% · ${divergences.length ? `${divergences.length} divergência(s) no checklist` : "checklist sem divergências"}`}
+      />
+      <CardBody className="space-y-6">
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-surface-2 text-muted">
+              <tr>
+                <th className="px-3 py-2 font-semibold">Item do checklist</th>
+                <th className="px-3 py-2 font-semibold">Retirada</th>
+                <th className="px-3 py-2 font-semibold">Devolução</th>
+                <th className="px-3 py-2 font-semibold">Situação</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {checklistEntries.map(([k, label]) => {
+                const pOk = Boolean(pickup.checklist?.[k]);
+                const rOk = Boolean(ret.checklist?.[k]);
+                const diff = pOk !== rOk;
+                return (
+                  <tr key={k} className={diff ? "bg-warning-soft/40" : ""}>
+                    <td className="px-3 py-2 font-medium text-fg">{label}</td>
+                    <td className="px-3 py-2">{pOk ? "Conforme" : "Não conforme"}</td>
+                    <td className="px-3 py-2">{rOk ? "Conforme" : "Não conforme"}</td>
+                    <td className="px-3 py-2 font-medium">{diff ? <span className="text-danger">Divergente</span> : <span className="text-success">Igual</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         <div className="space-y-4">
           {angles.map((angle) => {
             const p = pickup.photos.find((x) => x.angle === angle);

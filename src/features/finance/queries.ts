@@ -40,13 +40,13 @@ export function parsePeriod(sp: Record<string, string | string[] | undefined>): 
   };
 }
 
-/** Consolida receitas (parcelas pagas — simuladas) e despesas no período. Tudo filtrado pela RLS e pela locadora ativa. */
+/** Consolida receitas (parcelas pagas/parciais líquidas de estornos) e despesas no período. Tudo filtrado pela RLS e pela locadora ativa. */
 export async function loadFinance(supabase: SupabaseClient, orgId: string, f: FinanceFilter) {
   let pay = supabase
     .from("installments")
-    .select("id, number, amount, paid_at, due_date, status, payment_method, rental:rentals!inner(id, code, vehicle_id, vehicle:vehicles(brand, model, plate), renter:profiles!rentals_renter_id_fkey(full_name))")
+    .select("id, number, amount, paid_amount, refunded_amount, settlement_notes, paid_at, due_date, status, payment_method, rental:rentals!inner(id, code, vehicle_id, vehicle:vehicles(brand, model, plate), renter:profiles!rentals_renter_id_fkey(full_name))")
     .eq("organization_id", orgId)
-    .eq("status", "paid")
+    .in("status", ["paid", "partially_paid", "refunded"])
     .gte("paid_at", `${f.from}T00:00:00-03:00`)
     .lte("paid_at", `${f.to}T23:59:59-03:00`);
   if (f.vehicleId) pay = pay.eq("rental.vehicle_id", f.vehicleId);
@@ -65,9 +65,9 @@ export async function loadFinance(supabase: SupabaseClient, orgId: string, f: Fi
   if (f.max != null) exp = exp.lte("amount", f.max);
   let pend = supabase
     .from("installments")
-    .select("id, number, amount, due_date, rental:rentals!inner(id, code, status, vehicle_id, renter:profiles!rentals_renter_id_fkey(full_name))")
+    .select("id, number, amount, paid_amount, due_date, status, rental:rentals!inner(id, code, status, vehicle_id, renter:profiles!rentals_renter_id_fkey(full_name))")
     .eq("organization_id", orgId)
-    .eq("status", "pending")
+    .in("status", ["pending", "partially_paid", "overdue"])
     .in("rental.status", ["active", "completed"])
     .order("due_date");
   if (f.vehicleId) pend = pend.eq("rental.vehicle_id", f.vehicleId);
@@ -81,17 +81,36 @@ export async function loadFinance(supabase: SupabaseClient, orgId: string, f: Fi
     supabase.from("vehicles").select("id, brand, model, plate").eq("organization_id", orgId).order("brand"),
   ]);
 
-  type Payment = { id: string; number: number; amount: number; paid_at: string; payment_method: string; rental: { id: string; code: string; vehicle_id: string; vehicle: { brand: string; model: string; plate: string }; renter: { full_name: string } } };
+  type Payment = {
+    id: string;
+    number: number;
+    amount: number;
+    paid_amount?: number;
+    refunded_amount?: number;
+    settlement_notes?: string | null;
+    status: string;
+    paid_at: string;
+    payment_method: string;
+    rental: { id: string; code: string; vehicle_id: string; vehicle: { brand: string; model: string; plate: string }; renter: { full_name: string } };
+  };
   type Expense = { id: string; category: keyof typeof EXPENSE_CATEGORY; amount: number; spent_at: string; description: string | null; vehicle_id: string | null; maintenance_id: string | null; fine_id: string | null; vehicle: { brand: string; model: string; plate: string } | null };
-  type Pending = { id: string; number: number; amount: number; due_date: string; rental: { id: string; code: string; renter: { full_name: string } } };
+  type Pending = { id: string; number: number; amount: number; paid_amount?: number; status?: string; due_date: string; rental: { id: string; code: string; renter: { full_name: string } } };
   const P = (payments.data ?? []) as unknown as Payment[];
   const E = (expenses.data ?? []) as unknown as Expense[];
   const R = (pending.data ?? []) as unknown as Pending[];
 
-  const revenue = P.reduce((s, p) => s + Number(p.amount), 0);
-  const expenseTotal = E.reduce((s, e) => s + Number(e.amount), 0);
+  const netPaid = (p: Payment) => {
+    const gross = Number(p.paid_amount ?? (p.status === "paid" ? p.amount : 0));
+    const ref = Number(p.refunded_amount ?? 0);
+    return Math.max(0, Math.round((gross - ref) * 100) / 100);
+  };
+  const openBalance = (r: Pending) => Math.max(0, Math.round((Number(r.amount) - Number(r.paid_amount ?? 0)) * 100) / 100);
+
+  const revenue = Math.round(P.reduce((s, p) => s + netPaid(p), 0) * 100) / 100;
+  const refundedTotal = Math.round(P.reduce((s, p) => s + Number(p.refunded_amount ?? 0), 0) * 100) / 100;
+  const expenseTotal = Math.round(E.reduce((s, e) => s + Number(e.amount), 0) * 100) / 100;
   const today = todayIso();
-  const overdue = R.filter((r) => r.due_date < today);
+  const overdue = R.filter((r) => r.due_date < today && openBalance(r) > 0);
 
   const months: { key: string; month: string; receitas: number; despesas: number }[] = [];
   const cur = new Date(`${f.from.slice(0, 7)}-01T00:00:00Z`);
@@ -103,7 +122,7 @@ export async function loadFinance(supabase: SupabaseClient, orgId: string, f: Fi
   const monthOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(iso)).slice(0, 7);
   for (const p of P) {
     const m = months.find((x) => x.key === monthOf(p.paid_at));
-    if (m) m.receitas += Number(p.amount);
+    if (m) m.receitas += netPaid(p);
   }
   for (const e of E) {
     const m = months.find((x) => x.key === e.spent_at.slice(0, 7));
@@ -116,7 +135,7 @@ export async function loadFinance(supabase: SupabaseClient, orgId: string, f: Fi
     .sort((a, b) => b.value - a.value);
 
   const byVehicle = (vehicles.data ?? []).map((v) => {
-    const rev = P.filter((p) => p.rental.vehicle_id === v.id).reduce((s, p) => s + Number(p.amount), 0);
+    const rev = P.filter((p) => p.rental.vehicle_id === v.id).reduce((s, p) => s + netPaid(p), 0);
     const ex = E.filter((e) => e.vehicle_id === v.id).reduce((s, e) => s + Number(e.amount), 0);
     return { id: v.id, label: `${v.brand} ${v.model}`, plate: v.plate, revenue: rev, expenses: ex, profit: rev - ex };
   }).filter((v) => !f.vehicleId || v.id === f.vehicleId);
@@ -127,10 +146,11 @@ export async function loadFinance(supabase: SupabaseClient, orgId: string, f: Fi
     pending: R,
     overdue,
     revenue,
+    refundedTotal,
     expenseTotal,
-    profit: revenue - expenseTotal,
-    receivable: R.reduce((s, r) => s + Number(r.amount), 0),
-    overdueTotal: overdue.reduce((s, r) => s + Number(r.amount), 0),
+    profit: Math.round((revenue - expenseTotal) * 100) / 100,
+    receivable: Math.round(R.reduce((s, r) => s + openBalance(r), 0) * 100) / 100,
+    overdueTotal: Math.round(overdue.reduce((s, r) => s + openBalance(r), 0) * 100) / 100,
     months: months.map(({ month, receitas, despesas }) => ({ month, receitas: Math.round(receitas * 100) / 100, despesas: Math.round(despesas * 100) / 100 })),
     byCategory,
     byVehicle,

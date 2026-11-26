@@ -32,6 +32,16 @@ export function InspectionForm({ rentalId, kind, supersedesId, minMileage }: { r
           <input id="fuel" name="fuel_level" type="range" min={0} max={100} step={5} value={fuel} onChange={(e) => setFuel(Number(e.target.value))} className="accent-[var(--primary)]" aria-valuetext={`${fuel}%`} />
         </div>
         <TextField label="Quilometragem (painel)" name="mileage" type="number" inputMode="numeric" min={0} defaultValue={String(minMileage)} required />
+        {kind === "return" && (
+          <div className="sm:col-span-2">
+            <TextField
+              label="Justificativa de quilometragem (obrigatória apenas se menor que na retirada)"
+              name="mileage_justification"
+              placeholder="Deixe em branco caso a quilometragem seja igual ou superior à retirada"
+              maxLength={500}
+            />
+          </div>
+        )}
       </section>
       <fieldset className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
         <legend className="px-1 font-display font-semibold">Checklist</legend>

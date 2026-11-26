@@ -11,6 +11,8 @@ export type VehicleRow = {
   version: string | null;
   year: number;
   plate: string;
+  category?: "hatch" | "sedan" | "suv" | "pickup" | "van" | "utility" | "luxury" | "electric";
+  unit_id?: string | null;
   color: string | null;
   fuel: string;
   transmission: string;

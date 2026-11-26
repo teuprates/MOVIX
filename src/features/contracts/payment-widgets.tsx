@@ -2,25 +2,27 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { Copy, CreditCard, QrCode, ShieldAlert } from "lucide-react";
+import { CheckCircle2, Copy, CreditCard, QrCode, RotateCcw, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "@/components/ui/dialog";
+import { ActionForm, SelectField, SubmitButton, TextField } from "@/components/ui/form";
 import { Button, Callout, SimulatedBadge } from "@/components/ui/primitives";
 import { blockIfOffline, networkErrorMessage } from "@/lib/offline";
 import { brl, date } from "@/lib/format";
-import { simulatePayment } from "./actions";
+import { refundInstallment, settleInstallmentManually, simulatePayment } from "./actions";
 
 /**
  * Pagamento SIMULADO. Pix exibe código/QR demonstrativo (não é um BR Code válido);
  * cartão NÃO possui campos — nenhum dado de cartão é solicitado ou armazenado.
  */
-export function PayInstallmentButton({ installment, path, size = "sm" }: { installment: { id: string; number: number; amount: number; due_date: string }; path: string; size?: "sm" | "md" }) {
+export function PayInstallmentButton({ installment, path, size = "sm" }: { installment: { id: string; number: number; amount: number; paid_amount?: number; due_date: string }; path: string; size?: "sm" | "md" }) {
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<"pix" | "card">("pix");
   const [qr, setQr] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
-  const code = `MOVIX-PIX-DEMONSTRACAO-${installment.id.slice(0, 8).toUpperCase()}-${Math.round(installment.amount * 100)}`;
+  const remaining = Math.max(0, Number(installment.amount) - Number(installment.paid_amount ?? 0));
+  const code = `MOVIX-PIX-DEMONSTRACAO-${installment.id.slice(0, 8).toUpperCase()}-${Math.round(remaining * 100)}`;
 
   useEffect(() => {
     if (!open || method !== "pix") return;
@@ -44,7 +46,7 @@ export function PayInstallmentButton({ installment, path, size = "sm" }: { insta
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={`Parcela ${installment.number} · ${brl(installment.amount)}`}
+        title={`Parcela ${installment.number} · ${brl(remaining)}`}
         description={`Vencimento ${date(installment.due_date)}`}
       >
         <Callout tone="warning" icon={ShieldAlert} title="Ambiente de demonstração">
@@ -99,6 +101,118 @@ export function PayInstallmentButton({ installment, path, size = "sm" }: { insta
           <Button variant="ghost" type="button" onClick={() => setOpen(false)}>Cancelar</Button>
           <Button type="button" loading={pending} onClick={confirm}>Confirmar pagamento simulado</Button>
         </div>
+      </Modal>
+    </>
+  );
+}
+
+/** Baixa manual auditável pela locadora (permite quitação total ou pagamento parcial com justificativa). */
+export function ManualSettlementButton({ installment, path }: { installment: { id: string; number: number; amount: number; paid_amount?: number }; path: string }) {
+  const [open, setOpen] = useState(false);
+  const remaining = Math.max(0, Number(installment.amount) - Number(installment.paid_amount ?? 0));
+
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        <CheckCircle2 className="size-3.5" /> Baixa manual
+      </Button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Baixa manual · Parcela ${installment.number}`}
+        description={`Saldo em aberto: ${brl(remaining)} (Total da parcela: ${brl(installment.amount)})`}
+      >
+        <ActionForm action={settleInstallmentManually.bind(null, path)} onSuccess={() => setOpen(false)} className="space-y-4">
+          <input type="hidden" name="installment_id" value={installment.id} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextField
+              label="Valor recebido (R$)"
+              name="amount"
+              type="number"
+              step="0.01"
+              min={0.01}
+              max={remaining}
+              defaultValue={remaining.toFixed(2)}
+              required
+            />
+            <SelectField
+              label="Forma de recebimento"
+              name="method"
+              defaultValue="transfer"
+              options={{
+                transfer: "Transferência / Pix bancário",
+                cash: "Dinheiro em espécie",
+                boleto: "Boleto bancário",
+                manual: "Maquininha / Outros",
+              }}
+            />
+          </div>
+          <TextField
+            label="Justificativa / Comprovante (obrigatório para auditoria)"
+            name="justification"
+            placeholder="Ex.: Comprovante Pix Banco Itaú E2E123456 recebido na conta da locadora"
+            required
+            maxLength={500}
+          />
+          <p className="text-xs text-muted">
+            Se o valor informado for menor que {brl(remaining)}, a parcela ficará como <strong>Parcialmente paga</strong>. A operação é gravada no livro financeiro e na trilha de auditoria.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancelar</Button>
+            <SubmitButton>Registrar baixa auditada</SubmitButton>
+          </div>
+        </ActionForm>
+      </Modal>
+    </>
+  );
+}
+
+/** Estorno auditável pela locadora (não apaga o lançamento original). */
+export function RefundInstallmentButton({ installment, path }: { installment: { id: string; number: number; paid_amount?: number; amount: number; refunded_amount?: number }; path: string }) {
+  const [open, setOpen] = useState(false);
+  const paid = Number(installment.paid_amount || installment.amount);
+  const refunded = Number(installment.refunded_amount || 0);
+  const refundable = Math.max(0, paid - refunded);
+  if (refundable <= 0) return null;
+
+  return (
+    <>
+      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+        <RotateCcw className="size-3.5" /> Estornar
+      </Button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Estornar pagamento · Parcela ${installment.number}`}
+        description={`Valor disponível para estorno: ${brl(refundable)}`}
+      >
+        <ActionForm action={refundInstallment.bind(null, path)} onSuccess={() => setOpen(false)} className="space-y-4">
+          <input type="hidden" name="installment_id" value={installment.id} />
+          <TextField
+            label="Valor a estornar (R$)"
+            name="amount"
+            type="number"
+            step="0.01"
+            min={0.01}
+            max={refundable}
+            defaultValue={refundable.toFixed(2)}
+            required
+          />
+          <TextField
+            label="Motivo do estorno (obrigatório)"
+            name="reason"
+            placeholder="Ex.: Devolução antecipada acordada / cobrança duplicada"
+            required
+            maxLength={500}
+          />
+          <p className="text-xs text-muted">
+            O estorno preserva a transação original no histórico e cria um lançamento de débito compensatório no livro financeiro.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancelar</Button>
+            <SubmitButton variant="danger">Confirmar estorno</SubmitButton>
+          </div>
+        </ActionForm>
       </Modal>
     </>
   );

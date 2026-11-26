@@ -6,7 +6,7 @@ import { dateTime } from "@/lib/format";
 import { INSPECTION_KIND } from "@/lib/labels";
 import { inspectionHistory, loadCounterpart, loadInspection } from "@/features/inspections/queries";
 import { InspectionCompare, InspectionHistory, InspectionSummary } from "@/features/inspections/inspection-views";
-import { reviewInspection } from "@/features/inspections/actions";
+import { contestInspection, reviewInspection } from "@/features/inspections/actions";
 import { InspectionStatusBadge } from "@/components/status-badges";
 import { ConfirmAction } from "@/components/ui/dialog";
 import { Callout, PageHeader } from "@/components/ui/primitives";
@@ -36,9 +36,17 @@ export default async function InspectionPage({ params }: PageProps<"/painel/vist
                 <ConfirmAction action={reviewInspection.bind(null, insp.id, "correction_requested")} label="Solicitar correção" variant="outline" withNotes notesRequired notesLabel="O que precisa ser corrigido?" title="Solicitar correção" description="O locatário será notificado e enviará uma nova vistoria. Esta fica no histórico." confirmLabel="Enviar solicitação" />
               </>
             )}
+            {insp.status === "approved" && (
+              <ConfirmAction action={contestInspection.bind(null, insp.id)} label="Contestar" variant="outline" withNotes notesRequired notesLabel="Motivo da contestação" title="Contestar vistoria?" description="Registra divergência auditada na vistoria." confirmLabel="Registrar contestação" />
+            )}
           </>
         }
       />
+      {insp.contestation_notes && (
+        <Callout tone="danger" icon={MessageSquareWarning} title="Contestação registrada" className="mb-5">
+          {insp.contestation_notes} {insp.contested_at && <span className="text-xs">({dateTime(insp.contested_at)})</span>}
+        </Callout>
+      )}
       {insp.review_notes && (
         <Callout tone={insp.status === "approved" ? "success" : "warning"} icon={MessageSquareWarning} title="Parecer da locadora" className="mb-5">
           {insp.review_notes} {insp.reviewed_at && <span className="text-xs">({dateTime(insp.reviewed_at)})</span>}

@@ -20,7 +20,7 @@ export default async function ContractPage({ params }: PageProps<"/painel/contra
   const { supabase, orgId } = await requireOwner();
   const loaded = await loadRental(supabase, id);
   if (!loaded || loaded.rental.organization_id !== orgId) notFound();
-  const { rental: r, versions, acceptances, installments } = loaded;
+  const { rental: r, versions, acceptances, installments, events } = loaded;
   const { data: inspections } = await supabase.from("inspections").select("id, kind, status, submitted_at").eq("rental_id", id).order("submitted_at", { ascending: false });
   const current = versions.find((v) => v.id === r.current_version_id) ?? versions[0];
   const open = r.status === "pending_acceptance" || r.status === "active";
@@ -69,8 +69,8 @@ export default async function ContractPage({ params }: PageProps<"/painel/contra
               />
             </CardBody>
           </Card>
-          <InstallmentsCard installments={installments} today={todayIso()} canPay={r.status === "active" || r.status === "completed"} path={`/painel/contratos/${r.id}`} />
-          <VersionsCard versions={versions} acceptances={acceptances} currentId={r.current_version_id} />
+          <InstallmentsCard installments={installments} today={todayIso()} canPay={r.status === "active" || r.status === "completed"} path={`/painel/contratos/${r.id}`} isOwner />
+          <VersionsCard versions={versions} acceptances={acceptances} events={events} currentId={r.current_version_id} />
         </div>
         <div className="space-y-5">
           <Card>

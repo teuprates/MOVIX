@@ -26,7 +26,7 @@ export async function createVehicle(_: FormState, formData: FormData): Promise<F
   const bad = photos.map((f) => validateFile(f, IMAGE_TYPES)).find(Boolean);
   if (bad) return fail(bad, { photos: [bad] });
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("fleet:write");
     const { vehicle, priv } = split(data);
     const { data: row, error } = await ctx.supabase.from("vehicles").insert({ ...vehicle, organization_id: ctx.orgId }).select("id").single();
     if (error) return fail(translateError(error));
@@ -44,7 +44,7 @@ export async function updateVehicle(id: string, _: FormState, formData: FormData
   const { data, state } = parseForm(vehicleSchema, formData);
   if (!data) return state;
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("fleet:write");
     const { vehicle, priv } = split(data);
     const { error } = await ctx.supabase.from("vehicles").update(vehicle).eq("id", id).eq("organization_id", ctx.orgId);
     if (error) return fail(translateError(error));
@@ -61,7 +61,7 @@ export async function updateVehicle(id: string, _: FormState, formData: FormData
 
 export async function archiveVehicle(id: string): Promise<FormState> {
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("fleet:archive");
     const { count } = await ctx.supabase
       .from("rentals")
       .select("id", { count: "exact", head: true })
@@ -117,11 +117,12 @@ export async function createBlock(_: FormState, formData: FormData): Promise<For
   const { data, state } = parseForm(blockSchema, formData);
   if (!data) return state;
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("calendar:write");
     const { error } = await ctx.supabase.from("vehicle_availability_blocks").insert({
       organization_id: ctx.orgId,
       vehicle_id: data.vehicle_id,
       kind: data.kind,
+      origin: data.kind === "maintenance" ? "maintenance" : "manual",
       period: `[${data.start},${data.end}]`,
       reason: data.reason,
       created_by: ctx.userId,
@@ -137,7 +138,7 @@ export async function createBlock(_: FormState, formData: FormData): Promise<For
 
 export async function deleteBlock(id: string): Promise<FormState> {
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("calendar:write");
     const { error } = await ctx.supabase.from("vehicle_availability_blocks").delete().eq("id", id).eq("organization_id", ctx.orgId);
     if (error) return fail(translateError(error));
   } catch (e) {

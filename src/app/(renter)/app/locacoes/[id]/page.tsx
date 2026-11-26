@@ -19,7 +19,7 @@ export default async function RenterRentalPage({ params }: PageProps<"/app/locac
   const { supabase, userId } = await requireRenter();
   const loaded = await loadRental(supabase, id);
   if (!loaded || loaded.rental.renter_id !== userId) notFound();
-  const { rental: r, versions, acceptances, installments } = loaded;
+  const { rental: r, versions, acceptances, installments, events } = loaded;
   const [{ data: priv }, { data: inspections }, { data: fines }] = await Promise.all([
     supabase.from("vehicle_private_data").select("chassis, renavam, licensing_due_at, insurance_due_at").eq("vehicle_id", r.vehicle_id).maybeSingle(),
     supabase.from("inspections").select("id, kind, status, submitted_at").eq("rental_id", id).order("submitted_at", { ascending: false }),
@@ -97,7 +97,7 @@ export default async function RenterRentalPage({ params }: PageProps<"/app/locac
         </Card>
       )}
 
-      <VersionsCard versions={versions} acceptances={acceptances} currentId={r.current_version_id} />
+      <VersionsCard versions={versions} acceptances={acceptances} events={events} currentId={r.current_version_id} />
     </div>
   );
 }

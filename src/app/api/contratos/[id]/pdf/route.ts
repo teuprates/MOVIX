@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/contrato
   if (!session) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   const loaded = await loadRental(session.supabase, id);
   if (!loaded) return NextResponse.json({ error: "Não encontrado" }, { status: 404 });
-  const { rental: r, versions, acceptances } = loaded;
+  const { rental: r, versions, acceptances, events } = loaded;
   const wanted = Number(request.nextUrl.searchParams.get("versao"));
   const version = versions.find((v) => (wanted ? v.version === wanted : v.id === r.current_version_id)) ?? versions[0];
   if (!version) return NextResponse.json({ error: "Sem versão" }, { status: 404 });
@@ -85,6 +85,20 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/contrato
     pdf.box(version.status === "discarded" ? "Esta versão foi descartada e não recebeu aceite." : "Versão aguardando aceite do locatário.", "warning");
   }
   pdf.paragraph(`Hash SHA-256 do conteúdo desta versão: ${version.content_hash}`, 7.5, { muted: true });
+  if (events && events.length > 0) {
+    pdf.subheading("Histórico de eventos e auditoria");
+    pdf.table(
+      ["Data/hora", "Evento", "IP", "Hash SHA-256 (prefixo)"],
+      events.map((ev) => [
+        dateTime(ev.created_at),
+        ev.event_type,
+        ev.ip_address ?? "—",
+        ev.content_hash ? `${ev.content_hash.slice(0, 16)}...` : "—",
+      ]),
+      [2, 2, 1.5, 2.5],
+      ["left", "left", "left", "left"],
+    );
+  }
   pdf.paragraph(
     "O aceite eletrônico registrado no MOVIX (identidade autenticada, data/hora, versão e hash do conteúdo) é evidência de manifestação de vontade e não constitui assinatura digital certificada ICP-Brasil.",
     7.5,

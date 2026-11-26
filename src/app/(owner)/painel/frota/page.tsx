@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Car, FileWarning, Plus, Wrench } from "lucide-react";
 import { requireOwner } from "@/lib/auth/context";
 import { addDays, brl, num, todayIso } from "@/lib/format";
-import { VEHICLE_STATUS } from "@/lib/labels";
+import { VEHICLE_CATEGORY, VEHICLE_STATUS } from "@/lib/labels";
 import { filters, likeSafe } from "@/lib/filters";
 import { coverPhotos, healthByVehicle, type VehicleRow } from "@/features/fleet/queries";
 import { FilterBar } from "@/components/filters/filter-bar";
@@ -14,6 +14,7 @@ import { ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui/primit
 export const metadata: Metadata = { title: "Frota" };
 
 const STATUSES = Object.keys(VEHICLE_STATUS) as (keyof typeof VEHICLE_STATUS)[];
+const CATEGORIES = Object.keys(VEHICLE_CATEGORY) as (keyof typeof VEHICLE_CATEGORY)[];
 const SORTS = { nome: "Nome (A–Z)", preco: "Menor diária", preco_desc: "Maior diária", km: "Menor quilometragem", km_desc: "Maior quilometragem", recentes: "Cadastro mais recente", antigos: "Cadastro mais antigo" } as const;
 
 export default async function FleetPage({ searchParams }: PageProps<"/painel/frota">) {
@@ -21,6 +22,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/painel/fro
   const f = filters(sp);
   const q = likeSafe(f.str("q"));
   const status = f.list("status", STATUSES);
+  const category = f.oneOf("categoria", CATEGORIES);
   const brand = f.str("marca", 40);
   const [yearMin, yearMax, priceMin, priceMax, kmMin, kmMax] = [f.num("ano_de"), f.num("ano_ate"), f.num("preco_min"), f.num("preco_max"), f.num("km_min"), f.num("km_max")];
   const docs = f.bool("docs");
@@ -49,6 +51,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/painel/fro
 
   let query = supabase.from("vehicles").select("*").eq("organization_id", orgId).is("archived_at", null);
   if (status.length) query = query.in("status", status);
+  if (category) query = query.eq("category", category);
   if (brand) query = query.eq("brand", brand);
   if (yearMin !== null) query = query.gte("year", yearMin);
   if (yearMax !== null) query = query.lte("year", yearMax);
@@ -68,7 +71,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/painel/fro
   if (error) throw new Error(error.message);
   const vehicles = (data ?? []) as VehicleRow[];
   const [health, photos] = await Promise.all([healthByVehicle(supabase, orgId, vehicles), coverPhotos(supabase, vehicles.map((v) => v.id))]);
-  const filtered = Boolean(q || status.length || brand || docs || maint || [yearMin, yearMax, priceMin, priceMax, kmMin, kmMax].some((x) => x !== null));
+  const filtered = Boolean(q || status.length || category || brand || docs || maint || [yearMin, yearMax, priceMin, priceMax, kmMin, kmMax].some((x) => x !== null));
 
   return (
     <>
@@ -84,6 +87,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/painel/fro
           quick={{ param: "status", multi: true, options: STATUSES.filter((s) => s !== "inactive").map((s) => ({ value: s, label: VEHICLE_STATUS[s] })) }}
           sort={{ options: Object.entries(SORTS).map(([value, label]) => ({ value, label })) }}
           fields={[
+            { type: "select", param: "categoria", label: "Categoria", options: CATEGORIES.map((c) => ({ value: c, label: VEHICLE_CATEGORY[c] })), placeholder: "Todas as categorias" },
             { type: "select", param: "marca", label: "Marca", options: brands.map((b) => ({ value: b, label: b })), placeholder: "Todas as marcas" },
             { type: "range", min: "ano_de", max: "ano_ate", label: "Ano" },
             { type: "range", min: "preco_min", max: "preco_max", label: "Diária", unit: "R$", step: 10, inputMode: "decimal" },

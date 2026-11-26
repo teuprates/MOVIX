@@ -55,7 +55,7 @@ export async function submitInspection(_: FormState, formData: FormData): Promis
 
 export async function reviewInspection(id: string, decision: "approved" | "correction_requested", notes?: string): Promise<FormState> {
   try {
-    const ctx = await ownerActionContext();
+    const ctx = await ownerActionContext("inspection:review");
     const { error } = await ctx.supabase.rpc("review_inspection", { p_inspection: id, p_decision: decision, p_notes: notes ?? null });
     if (error) return fail(translateError(error));
   } catch (e) {
@@ -63,4 +63,18 @@ export async function reviewInspection(id: string, decision: "approved" | "corre
   }
   revalidatePath(`/painel/vistorias/${id}`);
   return success(decision === "approved" ? "Vistoria aprovada." : "Correção solicitada ao locatário.");
+}
+
+export async function contestInspection(id: string, notes?: string): Promise<FormState> {
+  const session = await getSession();
+  if (!session) return fail("Sua sessão expirou. Entre novamente.");
+  if (!notes || notes.trim().length < 3) return fail("Informe o motivo da contestação.");
+  const { error } = await session.supabase.rpc("contest_inspection", {
+    p_inspection: id,
+    p_notes: notes.trim(),
+  });
+  if (error) return fail(translateError(error));
+  revalidatePath(`/painel/vistorias/${id}`);
+  revalidatePath(`/app/vistorias/${id}`);
+  return success("Contestação registrada na trilha de auditoria.");
 }

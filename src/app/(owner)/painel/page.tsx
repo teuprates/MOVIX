@@ -4,8 +4,9 @@ import {
   FileSignature, FileWarning, MapPinned, Sparkles, UserCheck, Wrench, type LucideIcon,
 } from "lucide-react";
 import { requireOwner } from "@/lib/auth/context";
-import { addDays, brl, date, parseDateRange, plural, relative, todayIso } from "@/lib/format";
+import { addDays, brl, date, dateTime, plural, relative, todayIso } from "@/lib/format";
 import { buildInsights } from "@/lib/domain/insights";
+import { DASHBOARD_GLOSSARY, computeFleetOccupancy } from "@/lib/domain/dashboard-metrics";
 import { cn } from "@/lib/cn";
 import { loadFinance } from "@/features/finance/queries";
 import { healthByVehicle, type VehicleRow } from "@/features/fleet/queries";
@@ -48,11 +49,15 @@ function Delta({ value, inverse = false, label }: { value: number | null; invers
   );
 }
 
-export default async function OwnerDashboard() {
+export default async function OwnerDashboard({ searchParams }: PageProps<"/painel">) {
+  const sp = await searchParams;
+  const periodPreset = typeof sp.periodo === "string" && (sp.periodo === "7d" || sp.periodo === "90d") ? sp.periodo : "30d";
+  const periodDays = periodPreset === "7d" ? 7 : periodPreset === "90d" ? 90 : 30;
   const { supabase, orgId, org, profile, userId } = await requireOwner();
   const today = todayIso();
+  const updatedAtLabel = dateTime(new Date());
   const sixMonths = (() => { const d = new Date(`${today}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 5, 1); return d.toISOString().slice(0, 10); })();
-  const periodStart = addDays(today, -29);
+  const periodStart = addDays(today, -(periodDays - 1));
   const horizon = addDays(today, 14);
 
   const [
@@ -104,17 +109,14 @@ export default async function OwnerDashboard() {
   }
 
   const health = await healthByVehicle(supabase, orgId, vehicles);
-  const utilization = (vid: string) => {
-    let days = 0;
-    for (const b of (blocks ?? []).filter((x) => x.vehicle_id === vid)) {
-      const r = parseDateRange(String(b.period));
-      const s = r.start < periodStart ? periodStart : r.start;
-      const e = r.end > today ? today : r.end;
-      if (e >= s) days += Math.round((Date.parse(e) - Date.parse(s)) / 86_400_000) + 1;
-    }
-    return Math.min(30, days);
-  };
-  const occupancy = Math.round((vehicles.reduce((s, v) => s + utilization(v.id), 0) / (vehicles.length * 30)) * 100);
+  const occStats = computeFleetOccupancy({
+    vehicles,
+    rentalBlocks: (blocks ?? []).map((b) => ({ vehicle_id: b.vehicle_id, period: String(b.period) })),
+    periodStart,
+    periodEnd: today,
+  });
+  const utilization = (vid: string) => occStats.daysByVehicle[vid] ?? 0;
+  const occupancy = occStats.occupancyPct;
 
   type OpenRental = { id: string; code: string; vehicle_id: string; start_date: string; end_date: string; status: string; vehicle: { brand: string; model: string }; renter: { full_name: string } | null };
   const open = (openRentals ?? []) as unknown as OpenRental[];
@@ -211,9 +213,25 @@ export default async function OwnerDashboard() {
     <>
       <PageHeader
         title={`${greeting()}${firstName ? `, ${firstName}` : ""}`}
-        description={<><span className="font-medium text-fg">{org.name}</span> · <span className="first-letter:uppercase">{longDate(today)}</span></>}
+        description={
+          <>
+            <span className="font-medium text-fg">{org.name}</span> · <span className="first-letter:uppercase">{longDate(today)}</span>
+            <span className="ml-2 text-xs text-subtle">· Período: {date(periodStart)} a {date(today)} ({periodDays}d) · Atualizado em {updatedAtLabel}</span>
+          </>
+        }
         actions={
           <>
+            <div className="inline-flex rounded-xl border border-border bg-surface p-1 text-xs font-medium" role="group" aria-label="Período de análise">
+              {([["7d", "7 dias"], ["30d", "30 dias"], ["90d", "90 dias"]] as const).map(([val, label]) => (
+                <Link
+                  key={val}
+                  href={`?periodo=${val}`}
+                  className={cn("rounded-lg px-2.5 py-1 transition-colors", periodPreset === val ? "bg-primary text-white" : "text-muted hover:text-fg")}
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
             <ActionButton action={refreshAlerts} variant="secondary"><BellRing className="size-4" /> Verificar alertas</ActionButton>
             <ButtonLink href="/painel/contratos/novo" className="hidden sm:inline-flex"><FileSignature className="size-4" /> Novo contrato</ButtonLink>
           </>
@@ -400,6 +418,24 @@ export default async function OwnerDashboard() {
                 ))}
               </ol>
             )}
+          </Card>
+
+          {/* Glossário de métricas e rastreabilidade */}
+          <Card className="order-9 xl:order-none">
+            <details className="group">
+              <summary className="cursor-pointer px-5 py-3.5 text-sm font-semibold text-fg hover:text-primary">
+                Glossário de métricas e regras de cálculo
+              </summary>
+              <div className="space-y-3 border-t border-border px-5 py-3.5 text-xs">
+                {DASHBOARD_GLOSSARY.map((g) => (
+                  <div key={g.key} className="space-y-0.5">
+                    <Link href={g.drilldownHref} className="font-semibold text-primary hover:underline">{g.title}</Link>
+                    <p className="font-mono text-[11px] text-fg">{g.formula}</p>
+                    <p className="text-muted">{g.rule}</p>
+                  </div>
+                ))}
+              </div>
+            </details>
           </Card>
         </div>
       </div>

@@ -32,18 +32,24 @@ export function MaintenanceFormButton({ vehicles, defaultVehicle }: { vehicles: 
           <SelectField label="Veículo" name="vehicle_id" defaultValue={defaultVehicle} options={vehicles.map((v) => ({ value: v.id, label: v.label }))} placeholder="Selecione" required />
           <SelectField label="Tipo" name="kind" options={MAINTENANCE_KIND} />
           <TextField label="Descrição" name="description" required className="sm:col-span-2" />
-          <SelectField label="Situação" name="status" value={status} onChange={(e) => setStatus(e.target.value)} options={{ scheduled: "Agendada", completed: "Concluída" }} />
+          <SelectField label="Situação" name="status" value={status} onChange={(e) => setStatus(e.target.value)} options={{ scheduled: "Agendada", in_progress: "Em andamento", completed: "Concluída" }} />
           <TextField label="Oficina/fornecedor" name="provider" />
-          {status === "scheduled" ? (
+          {status !== "completed" ? (
             <>
               <TextField label="Data prevista" name="scheduled_for" type="date" />
               <TextField label="Ou km previsto" name="scheduled_km" type="number" min={0} />
+              <label className="flex items-center gap-2 text-xs text-muted sm:col-span-2">
+                <input type="checkbox" name="block_calendar" className="size-4" defaultChecked={status === "in_progress"} />
+                Bloquear veículo no calendário de disponibilidade na data prevista
+              </label>
             </>
           ) : (
             <>
               <TextField label="Realizada em" name="performed_at" type="date" required />
               <TextField label="Km na manutenção" name="mileage" type="number" min={0} />
               <TextField label="Custo (R$)" name="cost" type="number" step="0.01" min={0} />
+              <TextField label="Próxima revisão (data)" name="next_due_date" type="date" />
+              <TextField label="Próxima revisão (km)" name="next_due_km" type="number" min={0} />
             </>
           )}
           <div className="flex justify-end sm:col-span-2"><SubmitButton>Salvar</SubmitButton></div>
@@ -63,7 +69,9 @@ export function CompleteMaintenanceButton({ id }: { id: string }) {
           <TextField label="Data" name="performed_at" type="date" required />
           <TextField label="Km" name="mileage" type="number" min={0} />
           <TextField label="Custo (R$)" name="cost" type="number" step="0.01" min={0} />
-          <div className="flex justify-end sm:col-span-3"><SubmitButton>Concluir</SubmitButton></div>
+          <TextField label="Próxima revisão (data)" name="next_due_date" type="date" />
+          <TextField label="Próxima revisão (km)" name="next_due_km" type="number" min={0} />
+          <div className="flex items-end justify-end"><SubmitButton>Concluir</SubmitButton></div>
         </ActionForm>
       </Modal>
     </>

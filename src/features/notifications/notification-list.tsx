@@ -3,18 +3,23 @@ import { AlertTriangle, Bell, ClipboardCheck, CreditCard, FileSignature, Receipt
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cn } from "@/lib/cn";
 import { relative } from "@/lib/format";
-import { markNotificationUnread, markNotificationsRead } from "@/features/operations/actions";
+import { markNotificationUnread, markNotificationsRead, toggleNotificationPreference } from "@/features/operations/actions";
+import { NOTIFICATION_CHANNELS, NOTIFICATION_KIND_LABELS, type NotificationKind } from "@/lib/core/notifications";
 import { ActionButton } from "@/components/ui/dialog";
-import { Card, EmptyState } from "@/components/ui/primitives";
+import { Badge, Card, CardBody, CardHeader, EmptyState, SimulatedBadge } from "@/components/ui/primitives";
 
 const ICON = { membership: Users, contract: FileSignature, payment: CreditCard, inspection: ClipboardCheck, maintenance: Wrench, incident: AlertTriangle, fine: Receipt, system: Bell };
 
 export async function NotificationList({ supabase, userId, filter, basePath }: { supabase: SupabaseClient; userId: string; filter: "todas" | "nao-lidas"; basePath: string }) {
   let q = supabase.from("notifications").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(100);
   if (filter === "nao-lidas") q = q.is("read_at", null);
-  const { data } = await q;
+  const [{ data }, { data: prefs }] = await Promise.all([
+    q,
+    supabase.from("notification_preferences").select("channel, kind, enabled").eq("user_id", userId).eq("channel", "in_app"),
+  ]);
   const list = data ?? [];
   const unread = list.filter((n) => !n.read_at).length;
+  const prefMap = new Map((prefs ?? []).map((p) => [p.kind, p.enabled]));
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -56,6 +61,42 @@ export async function NotificationList({ supabase, userId, filter, basePath }: {
           </ul>
         </Card>
       )}
+      <Card className="mt-5">
+        <CardHeader
+          title="Preferências e canais de notificação (MOVIX Core)"
+          description="Controle quais alertas internos deseja receber. Canais externos permanecem identificados até ativação de provedor real."
+        />
+        <CardBody className="space-y-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {(Object.entries(NOTIFICATION_CHANNELS) as [keyof typeof NOTIFICATION_CHANNELS, (typeof NOTIFICATION_CHANNELS)["in_app"]][]).map(([ch, info]) => (
+              <div key={ch} className="rounded-xl border border-border bg-surface-2/50 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="font-medium text-fg">{info.label}</strong>
+                  {info.simulatedOrExternal ? <SimulatedBadge>futuro</SimulatedBadge> : <Badge tone="success">Ativo</Badge>}
+                </div>
+                <p className="mt-1 text-muted">{info.description}</p>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {(Object.entries(NOTIFICATION_KIND_LABELS) as [NotificationKind, string][]).map(([kind, label]) => {
+              const enabled = prefMap.get(kind) ?? true;
+              return (
+                <div key={kind} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-xs">
+                  <span className="font-medium text-fg">{label}</span>
+                  <ActionButton
+                    action={toggleNotificationPreference.bind(null, "in_app", kind, !enabled)}
+                    variant={enabled ? "secondary" : "ghost"}
+                    size="sm"
+                  >
+                    {enabled ? "Ativado" : "Pausado"}
+                  </ActionButton>
+                </div>
+              );
+            })}
+          </div>
+        </CardBody>
+      </Card>
     </>
   );
 }

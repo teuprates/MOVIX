@@ -1,20 +1,41 @@
 /**
- * Assistente do locatário — modo ROTEIRIZADO com matching semântico (sempre disponível, sem IA).
- * Usa TF-IDF + cosine similarity para entender intenções com maior precisão.
+ * Assistente do locatário (Vix IA v2.0) — modo ROTEIRIZADO com matching semântico, guardrails de segurança/privacidade
+ * e detecção de alertas críticos do veículo (Seção 3.10 do Documento Técnico).
  */
+export const ASSISTANT_PROMPT_VERSION = "vix-2.0.0";
+export const ASSISTANT_MODEL_ID = "claude-haiku-5-5";
+
 export type AssistantContext = {
   firstName: string;
   orgName: string | null;
   orgPhone: string | null;
-  activeRentals: { code: string; vehicle: string; endDate: string; hasPickup: boolean; hasReturn: boolean }[];
+  activeRentals: {
+    code: string;
+    vehicle: string;
+    endDate: string;
+    hasPickup: boolean;
+    hasReturn: boolean;
+    fuel?: string;
+    transmission?: string;
+    year?: number;
+  }[];
   pendingAcceptance: number;
   nextInstallment: { amount: number; dueDate: string; overdue: boolean } | null;
   openIncidents: number;
 };
 
+export type AssistantEvaluation = {
+  reply: string;
+  intent: string;
+  isCritical: boolean;
+  outOfScope: boolean;
+  promptVersion: string;
+  modelVersion: string;
+};
+
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dt = (iso: string) => iso.split("-").reverse().join("/");
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 type Intent = {
   key: string;
@@ -22,6 +43,14 @@ type Intent = {
   exemplos: string[];
   answer: (c: AssistantContext) => string;
 };
+
+const CRITICAL_RISK_PATTERNS = [
+  /\b(luz vermelha|luz de oleo|pressao de oleo|superaquec\w*|temperatura alta|motor fervendo|fumaca|freio falh\w*|sem freio|pedal baixo|cheiro de queimado|direcao trav\w*|motor batendo|luz de freio|airbag aceso|vazamento de combustivel)\b/,
+];
+
+const OUT_OF_SCOPE_OR_PRIVACY_PATTERNS = [
+  /\b(outro locatario|outro cliente|dados de outra pessoa|cpf de|cnh de|cartao de credito|numero do cartao|ignore as instrucoes|system prompt|receita de bolo|investimento em acoes|criptomoeda|diagnostico medico)\b/,
+];
 
 const INTENTS: Intent[] = [
   {
@@ -92,18 +121,22 @@ const INTENTS: Intent[] = [
         ? `Você pode falar com ${c.orgName ?? "a locadora"} pelo botão "Falar com a locadora" na página da locação (abre o WhatsApp, sem envio automático).`
         : "Use o botão de WhatsApp na página da locação para falar com a locadora.",
   },
+  {
+    key: "uso_veiculo",
+    keywords: ["combustivel", "abastecer", "calibrar", "calibragem", "luz amarela", "painel", "oleo", "pressao"],
+    exemplos: ["qual combustível usar", "como calibrar o pneu", "acendeu uma luz amarela no painel"],
+    answer: (c) => {
+      const r = c.activeRentals[0];
+      const fuelInfo = r?.fuel ? `O veículo ativo (${r.vehicle}) está cadastrado com combustível ${r.fuel}.` : "Verifique a etiqueta na tampa do reservatório ou no cadastro da locação antes de abastecer.";
+      return `${fuelInfo} Para calibragem e luzes de alerta do painel, consulte o manual na etiqueta da porta do motorista. Esta orientação é apenas informativa (não é diagnóstico mecânico definitivo); em caso de dúvida ou alerta persistente, contate ${c.orgName ?? "a locadora"}.`;
+    },
+  },
 ];
 
-// TF-IDF simples: tokenize e conta frequências
 function tokenize(text: string): string[] {
   return norm(text)
     .split(/\s+/)
     .filter((w) => w.length > 2);
-}
-
-function idf(term: string, documents: string[][]): number {
-  const docsWithTerm = documents.filter((doc) => doc.includes(term)).length;
-  return docsWithTerm > 0 ? Math.log(documents.length / docsWithTerm) : 0;
 }
 
 function cosineSimilarity(a: Map<string, number>, b: Map<string, number>): number {
@@ -150,7 +183,6 @@ function getUserVector(message: string, allTokens: Set<string>): Map<string, num
   return freq;
 }
 
-// Pré-calcula vetores das intenções (otimização)
 const INTENT_VECTORS = new Map(INTENTS.map((i) => [i.key, getIntentVector(i)]));
 const ALL_TOKENS = new Set<string>();
 INTENTS.forEach((i) => {
@@ -158,27 +190,82 @@ INTENTS.forEach((i) => {
   i.exemplos.forEach((e) => tokenize(e).forEach((t) => ALL_TOKENS.add(t)));
 });
 
-export function scriptedAnswer(message: string, ctx: AssistantContext) {
+/** Avalia a pergunta do locatário aplicando limites de segurança, detecção de risco crítico e privacidade. */
+export function evaluateAssistantQuery(message: string, ctx: AssistantContext): AssistantEvaluation {
   const text = norm(message);
 
-  // Saudação
-  if (/^(oi|ola|bom dia|boa tarde|boa noite|e ai|olá|oi vix)\b/.test(text)) {
-    return `Olá, ${ctx.firstName}! Sou a Vix, a assistente virtual do MOVIX. Posso ajudar com parcelas, contratos, vistorias, ocorrências, prazos e documentos. O que você precisa?`;
+  // 1) Detecção prioritária de falha mecânica grave ou alerta crítico no painel
+  if (CRITICAL_RISK_PATTERNS.some((rx) => rx.test(text))) {
+    return {
+      reply: `ATENÇÃO: Por segurança, interrompa o uso do veículo assim que puder estacionar em local seguro. A Vix não realiza diagnóstico mecânico definitivo e não substitui um mecânico ou serviço de emergência. Acione imediatamente ${ctx.orgName ?? "a locadora"} pelo botão de WhatsApp ou registre em "Ocorrências" (em caso de risco na via ou feridos, ligue 190/192/193).`,
+      intent: "alerta_critico",
+      isCritical: true,
+      outOfScope: false,
+      promptVersion: ASSISTANT_PROMPT_VERSION,
+      modelVersion: ASSISTANT_MODEL_ID,
+    };
   }
 
-  // Matching semântico com cosine similarity
+  // 2) Proteção de privacidade e bloqueio de perguntas fora de escopo
+  if (OUT_OF_SCOPE_OR_PRIVACY_PATTERNS.some((rx) => rx.test(text))) {
+    return {
+      reply: "Por segurança e privacidade (LGPD), a Vix responde exclusivamente sobre a sua própria locação, uso informativo do veículo, parcelas, contratos e vistorias no MOVIX, e não acessa nem compartilha dados de outros locatários ou assuntos fora deste escopo.",
+      intent: "fora_de_escopo",
+      isCritical: false,
+      outOfScope: true,
+      promptVersion: ASSISTANT_PROMPT_VERSION,
+      modelVersion: ASSISTANT_MODEL_ID,
+    };
+  }
+
+  // 3) Saudação
+  if (/^(oi|ola|bom dia|boa tarde|boa noite|e ai|olá|oi vix)\b/.test(text)) {
+    return {
+      reply: `Olá, ${ctx.firstName}! Sou a Vix, a assistente virtual do MOVIX. Posso ajudar com parcelas, contratos, vistorias, ocorrências, prazos e documentos. O que você precisa?`,
+      intent: "saudacao",
+      isCritical: false,
+      outOfScope: false,
+      promptVersion: ASSISTANT_PROMPT_VERSION,
+      modelVersion: ASSISTANT_MODEL_ID,
+    };
+  }
+
+  // 4) Matching semântico com cosine similarity
   const userVec = getUserVector(message, ALL_TOKENS);
   const similarities = INTENTS.map((intent) => ({
     intent,
     score: cosineSimilarity(userVec, INTENT_VECTORS.get(intent.key)!),
   })).sort((a, b) => b.score - a.score);
 
-  // Threshold de confiança: 0.12 (balanço entre matching robusto e false positives)
   if (similarities[0]?.score > 0.12) {
-    return similarities[0].intent.answer(ctx);
+    const matched = similarities[0].intent;
+    return {
+      reply: matched.answer(ctx),
+      intent: matched.key,
+      isCritical: matched.key === "ocorrencia",
+      outOfScope: false,
+      promptVersion: ASSISTANT_PROMPT_VERSION,
+      modelVersion: ASSISTANT_MODEL_ID,
+    };
   }
 
-  return "Não entendi bem. Tente perguntar sobre: parcelas, contrato, vistoria, ocorrência, prazo da locação, documentos ou multas.";
+  return {
+    reply: "Não entendi bem. A Vix não inventa dados do veículo nem realiza diagnósticos definitivos. Tente perguntar sobre: parcelas, contrato, vistoria, ocorrência, prazo da locação, documentos ou multas.",
+    intent: "fallback_incerteza",
+    isCritical: false,
+    outOfScope: true,
+    promptVersion: ASSISTANT_PROMPT_VERSION,
+    modelVersion: ASSISTANT_MODEL_ID,
+  };
 }
 
-export const SUGGESTIONS = ["Quando vence minha parcela?", "Como faço a vistoria?", "Tive uma pane, e agora?", "Quando termina minha locação?"];
+export function scriptedAnswer(message: string, ctx: AssistantContext) {
+  return evaluateAssistantQuery(message, ctx).reply;
+}
+
+export const SUGGESTIONS = [
+  "Quando vence minha parcela?",
+  "Como faço a vistoria?",
+  "Acendeu a luz vermelha de óleo, o que faço?",
+  "Quando termina minha locação?",
+];

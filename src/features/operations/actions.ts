@@ -20,8 +20,26 @@ export async function createMaintenance(_: FormState, formData: FormData): Promi
   const { data, state } = parseForm(maintenanceSchema, formData);
   if (!data) return state;
   return owner(async (ctx) => {
-    const { data: row, error } = await ctx.supabase.from("maintenance_records").insert({ ...data, organization_id: ctx.orgId }).select("id, vehicle_id").single();
+    const { data: row, error } = await ctx.supabase
+      .from("maintenance_records")
+      .insert({ ...data, organization_id: ctx.orgId })
+      .select("id, vehicle_id")
+      .single();
     if (error) return fail(translateError(error));
+    if (data.status === "in_progress") {
+      await ctx.supabase.from("vehicles").update({ status: "maintenance" }).eq("id", data.vehicle_id).eq("organization_id", ctx.orgId);
+    }
+    if ((data.block_calendar || data.status === "in_progress") && data.scheduled_for) {
+      await ctx.supabase.from("vehicle_availability_blocks").insert({
+        organization_id: ctx.orgId,
+        vehicle_id: row.vehicle_id,
+        kind: "maintenance",
+        origin: "maintenance",
+        period: `[${data.scheduled_for},${data.scheduled_for}]`,
+        reason: data.description.slice(0, 200),
+        created_by: ctx.userId,
+      });
+    }
     if (data.status === "completed" && data.cost) {
       await ctx.supabase.from("expenses").insert({
         organization_id: ctx.orgId, vehicle_id: row.vehicle_id, category: "maintenance", amount: data.cost,
@@ -32,7 +50,20 @@ export async function createMaintenance(_: FormState, formData: FormData): Promi
       const { data: v } = await ctx.supabase.from("vehicles").select("mileage").eq("id", data.vehicle_id).single();
       if (v && data.mileage > v.mileage) await ctx.supabase.from("vehicles").update({ mileage: data.mileage }).eq("id", data.vehicle_id);
     }
+    if (data.status === "completed" && (data.next_due_date || data.next_due_km)) {
+      await ctx.supabase.from("maintenance_records").insert({
+        organization_id: ctx.orgId,
+        vehicle_id: row.vehicle_id,
+        kind: "preventive",
+        description: `Próxima revisão programada (${data.description.slice(0, 120)})`,
+        status: "scheduled",
+        scheduled_for: data.next_due_date,
+        scheduled_km: data.next_due_km,
+        provider: data.provider,
+      });
+    }
     revalidatePath("/painel/manutencao");
+    revalidatePath("/painel/calendario");
     return success("Manutenção registrada.");
   });
 }
@@ -41,13 +72,22 @@ export async function completeMaintenance(id: string, _: FormState, formData: Fo
   const performed = String(formData.get("performed_at") ?? "");
   const cost = Number(formData.get("cost") || 0);
   const mileage = formData.get("mileage") ? Number(formData.get("mileage")) : null;
+  const nextDueDate = formData.get("next_due_date") ? String(formData.get("next_due_date")) : null;
+  const nextDueKm = formData.get("next_due_km") ? Number(formData.get("next_due_km")) : null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(performed)) return fail("Informe a data.", { performed_at: ["Informe a data."] });
   if (Number.isNaN(cost) || cost < 0) return fail("Custo inválido.", { cost: ["Custo inválido."] });
   return owner(async (ctx) => {
     const { data: m, error } = await ctx.supabase
       .from("maintenance_records")
-      .update({ status: "completed", performed_at: performed, cost: cost || null, mileage })
-      .eq("id", id).eq("organization_id", ctx.orgId).select("vehicle_id, description").single();
+      .update({
+        status: "completed",
+        performed_at: performed,
+        cost: cost || null,
+        mileage,
+        next_due_date: nextDueDate || null,
+        next_due_km: nextDueKm || null,
+      })
+      .eq("id", id).eq("organization_id", ctx.orgId).select("vehicle_id, description, provider").single();
     if (error) return fail(translateError(error));
     if (cost > 0) {
       await ctx.supabase.from("expenses").upsert(
@@ -56,10 +96,30 @@ export async function completeMaintenance(id: string, _: FormState, formData: Fo
       );
     }
     if (mileage) {
-      const { data: v } = await ctx.supabase.from("vehicles").select("mileage").eq("id", m.vehicle_id).single();
-      if (v && mileage > v.mileage) await ctx.supabase.from("vehicles").update({ mileage }).eq("id", m.vehicle_id);
+      const { data: v } = await ctx.supabase.from("vehicles").select("mileage, status").eq("id", m.vehicle_id).single();
+      if (v) {
+        const updates: Record<string, unknown> = {};
+        if (mileage > v.mileage) updates.mileage = mileage;
+        if (v.status === "maintenance") updates.status = "available";
+        if (Object.keys(updates).length > 0) {
+          await ctx.supabase.from("vehicles").update(updates).eq("id", m.vehicle_id);
+        }
+      }
+    }
+    if (nextDueDate || nextDueKm) {
+      await ctx.supabase.from("maintenance_records").insert({
+        organization_id: ctx.orgId,
+        vehicle_id: m.vehicle_id,
+        kind: "preventive",
+        description: `Próxima revisão (${m.description.slice(0, 120)})`,
+        status: "scheduled",
+        scheduled_for: nextDueDate || null,
+        scheduled_km: nextDueKm || null,
+        provider: m.provider,
+      });
     }
     revalidatePath("/painel/manutencao");
+    revalidatePath("/painel/calendario");
     return success("Manutenção concluída.");
   });
 }
@@ -206,4 +266,26 @@ export async function refreshAlerts(): Promise<FormState> {
     revalidatePath("/painel", "layout");
     return success(data ? `${data} alerta(s) verificados.` : "Nenhum alerta novo.");
   });
+}
+
+export async function toggleNotificationPreference(channel: "in_app" | "email" | "push" | "whatsapp", kind: string, enabled: boolean): Promise<FormState> {
+  const session = await getSession();
+  if (!session) return fail("Sua sessão expirou.");
+  const { error } = await session.supabase
+    .from("notification_preferences")
+    .upsert({ user_id: session.userId, channel, kind, enabled, updated_at: new Date().toISOString() }, { onConflict: "user_id,channel,kind" });
+  if (error) return fail(translateError(error));
+  revalidatePath("/painel/notificacoes");
+  revalidatePath("/app/notificacoes");
+  return success("Preferência de notificação atualizada.");
+}
+
+export async function retryNotificationDelivery(deliveryId: string): Promise<FormState> {
+  const session = await getSession();
+  if (!session) return fail("Sua sessão expirou.");
+  const { error } = await session.supabase.rpc("retry_notification_delivery", { p_delivery: deliveryId });
+  if (error) return fail(translateError(error));
+  revalidatePath("/painel/notificacoes");
+  revalidatePath("/app/notificacoes");
+  return success("Tentativa de entrega processada.");
 }

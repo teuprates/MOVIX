@@ -1,13 +1,15 @@
 /**
- * Health Score 0–100: ESTIMATIVA por regras determinísticas e transparentes.
- * Não é diagnóstico mecânico. Cada penalidade é listada para o proprietário entender o resultado.
+ * Health Score 0–100 (v1.1.0): ESTIMATIVA operacional por regras determinísticas e transparentes.
+ * Não é diagnóstico mecânico. Inclui nível de confiança e evita pontuação artificial quando não há dados.
  */
+export const HEALTH_SCORE_FORMULA_VERSION = "1.1.0";
+
 export type HealthInput = {
   today: string; // yyyy-mm-dd
   year: number;
   mileage: number;
   maintenance: {
-    status: "scheduled" | "completed";
+    status: "scheduled" | "in_progress" | "completed" | "cancelled";
     scheduled_for: string | null;
     scheduled_km: number | null;
     performed_at: string | null;
@@ -15,14 +17,27 @@ export type HealthInput = {
   }[];
   openIncidents: number;
   documents: { licensing_due_at: string | null; insurance_due_at: string | null; ipva_due_at: string | null } | null;
+  uncalculated?: boolean;
 };
 
 export type HealthFactor = { label: string; points: number };
+export type HealthConfidence = "high" | "medium" | "low" | "uncalculated";
 
 const daysBetween = (a: string, b: string) =>
   Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 export function computeHealthScore(input: HealthInput) {
+  if (input.uncalculated || !Number.isFinite(input.year) || input.year <= 0 || input.mileage < 0) {
+    return {
+      score: 0,
+      calculated: false,
+      confidence: "uncalculated" as HealthConfidence,
+      formulaVersion: HEALTH_SCORE_FORMULA_VERSION,
+      factors: [{ label: "Dados insuficientes para cálculo do Health Score", points: 0 }],
+      level: { key: "uncalculated" as const, label: "Não calculado" },
+    };
+  }
+
   const factors: HealthFactor[] = [];
   const currentYear = Number(input.today.slice(0, 4));
 
@@ -36,7 +51,7 @@ export function computeHealthScore(input: HealthInput) {
     });
   }
 
-  const scheduled = input.maintenance.filter((m) => m.status === "scheduled");
+  const scheduled = input.maintenance.filter((m) => m.status === "scheduled" || m.status === "in_progress");
   const overdueByDate = scheduled.filter((m) => m.scheduled_for && m.scheduled_for < input.today).length;
   const overdueByKm = scheduled.filter((m) => m.scheduled_km !== null && m.scheduled_km <= input.mileage).length;
   const overdue = overdueByDate + overdueByKm;
@@ -68,6 +83,7 @@ export function computeHealthScore(input: HealthInput) {
   }
 
   const docs = input.documents;
+  const hasAnyDoc = Boolean(docs && (docs.licensing_due_at || docs.insurance_due_at || docs.ipva_due_at));
   if (docs) {
     const labels = { licensing_due_at: "Licenciamento", insurance_due_at: "Seguro", ipva_due_at: "IPVA" } as const;
     for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
@@ -76,8 +92,22 @@ export function computeHealthScore(input: HealthInput) {
     }
   }
 
+  const confidence: HealthConfidence =
+    input.maintenance.length > 0 && hasAnyDoc
+      ? "high"
+      : input.maintenance.length > 0 || hasAnyDoc
+        ? "medium"
+        : "low";
+
   const score = Math.max(0, Math.min(100, 100 + factors.reduce((sum, f) => sum + f.points, 0)));
-  return { score, factors, level: healthLevel(score) };
+  return {
+    score,
+    calculated: true,
+    confidence,
+    formulaVersion: HEALTH_SCORE_FORMULA_VERSION,
+    factors,
+    level: healthLevel(score),
+  };
 }
 
 export function healthLevel(score: number) {

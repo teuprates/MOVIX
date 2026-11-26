@@ -40,6 +40,12 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data === "SKIP_WAITING") self.skipWaiting();
+  if (event.data === "CLEAR_USER_CACHE") {
+    event.waitUntil((async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => !k.endsWith("-shell")).map((k) => caches.delete(k)));
+    })());
+  }
 });
 
 async function trim(cacheName) {

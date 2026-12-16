@@ -121,30 +121,28 @@ A fonte de dados de mercado estava citada como "ABLA, 2025" no relatório e como
 - **Slide 7 (novo):** responde "como demonstrar viabilidade técnica?" do manual. Mostra 141 testes, 13 módulos, 7 relatórios, demo publicada, segurança no banco e tecnologias, com o aviso de que pagamentos, GPS e modo roteirizado da Vix são simulados.
 - **Slide 9:** o subtítulo passou a comparar o MOVIX com as soluções existentes, como pede o tópico 5 ("Soluções de mercado costumam mirar grandes locadoras; o MOVIX foi pensado para a pequena frota"). A frase vem da justificativa do relatório.
 - **Slide 16:** recebeu a linha "Formação: Desenvolvimento de Sistemas · SENAI CIMATEC".
-- **Slide 17:** reúne todo o conteúdo do antigo slide final (logo, produtos do EcoSystem, QR code e link da demo), além da chamada para ação, dos contatos e do agradecimento, como pede o tópico 8.
+- **Slide 17:** reúne todo o conteúdo do antigo slide final (logo, produtos do EcoSystem, QR code e link da demo), além da chamada para ação, dos links de demonstração e depoimento e do agradecimento, como pede o tópico 8.
 
 ---
 
-## 3. Pendências que dependem da equipe
+## 3. Informações não incluídas (lacunas de conteúdo)
 
-No relatório, essas pendências aparecem como **[PENDENTE – equipe: …] com destaque amarelo**. Nos slides, aparecem como **campos em âmbar ("A PREENCHER PELA EQUIPE")**. Nenhum dado foi inventado.
+A pedido da equipe, todos os campos "a preencher" foram **retirados** dos dois materiais: os marcadores [PENDENTE] do relatório, os três cartões de contato do slide 17 e a faixa "Experiências individuais" do slide 16. Nenhum dado foi inventado no lugar deles.
 
-| # | Pendência | Onde |
-|---|---|---|
-| 1 | E-mail, celular/WhatsApp e redes sociais da equipe | Relatório (folha de identificação) · Slide 17 |
-| 2 | Experiências individuais dos integrantes (o manual pede "formação e experiências") | Relatório 1.2 (Tabela 1) · Slide 16 |
-| 3 | Pesquisa de interesse com clientes: quantos gestores, método, data e resultados; resumo do depoimento do vídeo (identificar o cliente só com autorização) | Relatório 2.3 |
-| 4 | Fonte para "grande parte das locadoras é de pequeno porte" e estimativa de potencial de comercialização (mercado endereçável, meta de clientes, receita projetada), usando as **planilhas de público e mercado** do modelo | Relatório 6.2 |
-| 5 | Concorrentes nominais (nome, público, preço, funções) e tabela comparativa | Relatório 6.3 |
-| 6 | Custos do projeto, custo por cliente (incluindo os 5 vouchers), margem de lucro por plano, usando a **planilha financeira** do modelo | Relatório 10.2 |
-| 7 | Valores, prazos e fontes dos investimentos necessários | Relatório 10.3 |
-| 8 | Se houve empresa parceira no desenvolvimento | Relatório 9.1 |
-| 9 | Parcerias firmadas ou fontes de fomento para a continuidade | Relatório 9.2 |
-| 10 | Apresentação em exposições da Unidade ou premiações | Relatório 5.3 |
+Os itens abaixo continuam sem informação nos materiais. Se a equipe quiser fortalecer o relatório diante das perguntas norteadoras do modelo, pode acrescentá-los depois:
 
-Depois de preencher, remova o destaque amarelo. Para atualizar o sumário no Word, clique nele e use "Atualizar campo".
+- contatos da equipe (e-mail, celular, redes sociais);
+- experiências individuais dos integrantes;
+- detalhes da pesquisa de interesse com clientes;
+- fonte da proporção de locadoras de pequeno porte e estimativa de potencial de comercialização (planilhas de público e mercado);
+- concorrentes nominais;
+- custos, margem de lucro e valores de investimento (planilha financeira);
+- empresa parceira no desenvolvimento, parcerias ou fomento para continuidade;
+- participação em exposições ou premiações.
+
+No Apêndice A do relatório, a coluna "Situação" foi retirada e a linha sobre o uso das planilhas, removida.
 
 ## Observações
 
-- O `.pptx` foi gerado a partir do PDF final, com cada slide como uma imagem. Ele serve para apresentar, mas não permite editar texto. Para editar as pendências dos slides 16 e 17, a forma mais simples é ajustar o arquivo-fonte original da apresentação (Impress/PowerPoint) seguindo a tabela da seção 2.
+- O `.pptx` foi gerado a partir do PDF final, com cada slide como uma imagem. Ele serve para apresentar, mas não permite editar texto. Para editar texto, ajuste o arquivo-fonte original da apresentação (Impress/PowerPoint) seguindo a tabela da seção 2.
 - O relatório usa a fonte "Arial", como exige o modelo. No PDF gerado aqui, foi usada a Liberation Sans, que tem as mesmas métricas da Arial.
